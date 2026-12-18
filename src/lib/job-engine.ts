@@ -116,6 +116,7 @@ export function useJobEngine<TArgs, TResult>(
       const code = (e as { code?: string })?.code;
       const message = e instanceof Error ? e.message : String(e);
       if (code === 'E_CANCELLED') {
+        setError(message || null);
         setPhaseBoth('cancelled');
       } else {
         setError(message || 'Something went wrong');

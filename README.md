@@ -40,9 +40,9 @@ Every file-sharing app has a ceiling — and it's always the wrong one. A 6 GB v
 |---|---|
 | ✂️ **Universal byte-split** | Any file, any size — split by **part size** (MB/GB keypad + smart presets) or by **number of parts** |
 | 📲 **Smart presets** | One tap: Telegram · WhatsApp · Discord · Gmail · FAT32 USB · Email-safe |
-| 🔀 **In-app rejoin** | Scan a folder — parts are auto-detected and sequence-validated — or pick the part files by hand |
+| 🔀 **In-app rejoin** | Scan a folder — parts are auto-detected and sequence-validated — or pick the part files by hand. A same-name file is kept; the rebuilt copy is saved under a distinct name |
 | 🖥️ **PC Rejoin Kit** | Generates the exact `copy /b` and `cat` command — the receiver needs *nothing* but a terminal |
-| 🛡️ **Integrity Vault** | Optional SHA-256 fingerprint of the source; rebuilt files are hash-verified and badged — a mismatch deletes the output rather than saving a corrupted file |
+| 🛡️ **Integrity Vault** | Optional SHA-256 fingerprint of the source; verified against the original when available, then checked against the saved copy. A failure cleans up only the new output when the provider permits it |
 | ⚡ **Native streaming engine** | Local Kotlin module, 8 MB streaming buffers over Android SAF — no full-file reads, handles 10 GB+ sources, background-proof |
 | 📜 **Job history** | Every split and rejoin persisted with size, timing and verification status — one-tap re-run, shareable rejoin kit |
 | 🎨 **Theme Studio** | 6 accent palettes, dark/light/auto, glass intensity, animation level (full/reduced/off) — applied instantly app-wide |

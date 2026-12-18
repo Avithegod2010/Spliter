@@ -73,6 +73,7 @@ export default function HistoryScreen() {
           useHistory.getState().addJob({
             ...job,
             id: `h-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+            name: res.name,
             sizeBytes: res.sizeBytes,
             sha256: res.sha256,
             verified: res.verified,
@@ -111,6 +112,7 @@ export default function HistoryScreen() {
 
   const engineError = splitEngine.phase === 'error' ? splitEngine.error : mergeEngine.phase === 'error' ? mergeEngine.error : null;
   const engineCancelled = splitEngine.phase === 'cancelled' || mergeEngine.phase === 'cancelled';
+  const cancelMessage = mergeEngine.phase === 'cancelled' ? mergeEngine.error : splitEngine.error;
 
   return (
     <Screen title="History" subtitle={jobs.length ? `${jobs.length} job${jobs.length > 1 ? 's' : ''}` : 'Nothing yet'}>
@@ -142,7 +144,7 @@ export default function HistoryScreen() {
         )}
         {(engineError || engineCancelled) && !busy && (
           <Text style={[styles.notice, { color: engineError ? colors.danger : colors.textDim }]}>
-            {engineError ?? 'Re-run cancelled — no changes were made.'}
+            {engineError ?? cancelMessage ?? 'Re-run cancelled.'}
           </Text>
         )}
         {jobs.map((job, i) => (
