@@ -307,7 +307,7 @@ export default function MergeScreen() {
     setDuration(0);
   };
 
-  const banner = uiError ?? (engine.phase === 'cancelled' ? 'Rejoin cancelled — the partial output was removed.' : engine.error);
+  const banner = uiError ?? engine.error ?? (engine.phase === 'cancelled' ? 'Rejoin cancelled.' : null);
 
   let body: React.ReactNode;
   if (engine.phase === 'running') {

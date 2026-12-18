@@ -41,8 +41,6 @@ private val PART_REGEX = Regex("^(.+)\\.(\\d{3})$")
 /** Progress callback shared by every job: (phase, bytesDone, bytesTotal, partIndex, partsTotal, message). */
 private typealias EmitFn = (String, Long, Long, Long, Long, String?) -> Unit
 
-internal class OperationCancelledException : Exception("cancelled")
-
 class SplIOModule : Module() {
   private val jobs = ConcurrentHashMap<String, RunningJob>()
   private val lastEvents = ConcurrentHashMap<String, Map<String, Any?>>()
@@ -455,7 +453,6 @@ class SplIOModule : Module() {
         if (partUris.isEmpty()) throw IOException("No parts were selected")
 
         val resolver = context.contentResolver
-        val digest = MessageDigest.getInstance("SHA-256")
         val partSizes = partUris.map { querySize(resolver, it) }
         val bytesTotal = partSizes.sum()
         if (bytesTotal <= 0) throw IOException("Selected parts are empty or unreadable")
@@ -466,53 +463,62 @@ class SplIOModule : Module() {
         }
 
         val dirDoc = buildDocumentUri(outputDirUri)
-        listChildren(resolver, outputDirUri)[outputName]?.let {
-          runCatching { resolver.delete(it, null, null) }
-        }
-        val outDoc = insertDocument(resolver, dirDoc, outputName, guessMime(outputName))
-          ?: throw IOException("Could not create the output file in the selected folder")
-        var bytesDone = 0L
+        val siblings = listDirectoryDocuments(resolver, outputDirUri, requireComplete = true)
+        val siblingNames = siblings.map { it.first }
+        val chosenName = chooseRejoinOutputName(outputName, siblingNames)
+        // Compare provider document IDs, not just target URI text: the same
+        // SAF document can be reached through different tree URI grants.
+        val protected = (siblings.map { it.second } + partUris + dirDoc)
+        val protectedIds = protected.mapNotNull(::documentIdentity).toSet()
         var lastEmit = 0L
-
-        try {
-          resolver.openOutputStream(outDoc, "w")!!.use { out ->
-            partUris.forEachIndexed { index, partUri ->
-              resolver.openInputStream(partUri)?.use { input ->
-                val buffer = ByteArray(BUFFER_SIZE)
-                while (true) {
-                  if (cancelFlag.get()) throw OperationCancelledException()
-                  val read = input.read(buffer)
-                  if (read < 0) break
-                  out.write(buffer, 0, read)
-                  digest.update(buffer, 0, read)
-                  bytesDone += read
-                  val now = System.currentTimeMillis()
-                  if (now - lastEmit >= EVENT_PROGRESS_INTERVAL_MS) {
-                    lastEmit = now
-                    emit("running", bytesDone, bytesTotal, (index + 1).toLong(), partUris.size.toLong(), null)
-                  }
-                }
-              } ?: throw IOException("Cannot open part ${index + 1} for reading")
+        val result = writeVerifiedRejoin(
+          partCount = partUris.size,
+          expectedSize = bytesTotal,
+          expectedSha = expectedSha,
+          bufferSize = BUFFER_SIZE,
+          checkCancelled = { if (cancelFlag.get()) throw OperationCancelledException() },
+          createNew = {
+            val doc = DocumentsContract.createDocument(resolver, dirDoc, guessMime(chosenName), chosenName)
+              ?: throw IOException("Could not create a new output file in the selected folder")
+            val id = documentIdentity(doc)
+            if (id == null || id.first != dirDoc.authority || id in protectedIds || doc in protected) {
+              // Not known to be newly created: don't open or delete it.
+              throw IOException("The selected folder did not provide a new output file. Choose another folder.")
+            }
+            // Resolve the provider's actual name and prove the returned ID is
+            // a distinct child of this folder before claiming cleanup rights.
+            val afterCreate = try {
+              listDirectoryDocuments(resolver, outputDirUri, requireComplete = true)
+            } catch (e: Exception) {
+              throw IOException("Could not confirm the new output. Check the selected folder for an empty file.", e)
+            }
+            val child = afterCreate.singleOrNull { documentIdentity(it.second) == id }
+              ?: throw IOException("Could not confirm the new output. Check the selected folder for an empty file.")
+            if (afterCreate.count { it.first.equals(child.first, ignoreCase = true) } != 1 ||
+              siblingNames.any { it.equals(child.first, ignoreCase = true) }) {
+              throw IOException("Could not confirm a distinct output name. Check the selected folder for an empty file, or choose another folder.")
+            }
+            NewRejoinOutput(child.second, child.first)
+          },
+          writeOutput = { resolver.openOutputStream(it, "w") },
+          readOutput = { resolver.openInputStream(it) },
+          openPart = { resolver.openInputStream(partUris[it]) },
+          discardOutput = { DocumentsContract.deleteDocument(resolver, it) },
+          progress = { index, bytesDone ->
+            val now = System.currentTimeMillis()
+            if (now - lastEmit >= EVENT_PROGRESS_INTERVAL_MS) {
+              lastEmit = now
+              emit("running", bytesDone, bytesTotal, (index + 1).toLong(), partUris.size.toLong(), null)
             }
           }
-        } catch (t: Throwable) {
-          runCatching { resolver.delete(outDoc, null, null) }
-          throw t
-        }
+        )
 
-        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-        val verified = !expectedSha.isNullOrEmpty() && sha256.equals(expectedSha, ignoreCase = true)
-        if (!expectedSha.isNullOrEmpty() && !verified) {
-          runCatching { resolver.delete(outDoc, null, null) }
-          throw IOException("Integrity check failed — the rebuilt file does not match the original fingerprint. The output was not saved.")
-        }
-
-        emit("done", bytesDone, bytesTotal, partUris.size.toLong(), partUris.size.toLong(), null)
+        emit("done", result.size, bytesTotal, partUris.size.toLong(), partUris.size.toLong(), null)
         mapOf(
-          "name" to outputName,
-          "sizeBytes" to bytesDone,
-          "sha256" to sha256,
-          "verified" to verified
+          "name" to result.name,
+          "sizeBytes" to result.size,
+          "sha256" to result.sha256,
+          "verified" to result.verified
         )
       }
     }
@@ -606,7 +612,7 @@ class SplIOModule : Module() {
         val result = block(cancel, emit)
         promise.resolve(result)
       } catch (t: OperationCancelledException) {
-        promise.reject("E_CANCELLED", "Job cancelled", t)
+        promise.reject("E_CANCELLED", t.message ?: "Job cancelled", t)
       } catch (t: Throwable) {
         promise.reject("E_JOB", t.message ?: "Job failed", t)
       } finally {
@@ -629,23 +635,52 @@ class SplIOModule : Module() {
   private fun buildDocumentUri(treeUri: Uri): Uri =
     DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
 
-  private fun listChildren(resolver: android.content.ContentResolver, treeUri: Uri): MutableMap<String, Uri> {
-    val map = LinkedHashMap<String, Uri>()
+  private fun listChildren(resolver: android.content.ContentResolver, treeUri: Uri): MutableMap<String, Uri> =
+    listDirectoryDocuments(resolver, treeUri).toMap(LinkedHashMap())
+
+  private fun listDirectoryDocuments(
+    resolver: android.content.ContentResolver,
+    treeUri: Uri,
+    requireComplete: Boolean = false
+  ): List<Pair<String, Uri>> {
+    val children = mutableListOf<Pair<String, Uri>>()
     val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
       treeUri, DocumentsContract.getTreeDocumentId(treeUri)
     )
-    resolver.query(
+    val cursor = resolver.query(
       childrenUri,
       arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
       null, null, null
-    )?.use { cursor ->
-      while (cursor.moveToNext()) {
-        val docId = cursor.getString(0) ?: continue
-        val name = cursor.getString(1) ?: continue
-        map[name] = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+    )
+    if (cursor == null && requireComplete) throw IOException("Cannot list the output folder. Choose another folder.")
+    val seenIds = if (requireComplete) mutableSetOf<String>() else null
+    cursor?.use {
+      if (requireComplete && (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+        it.extras.containsKey(DocumentsContract.EXTRA_ERROR))) {
+        throw IOException("The output folder is not ready. Wait or choose another folder.")
+      }
+      while (it.moveToNext()) {
+        val docId = it.getString(0)
+        val name = it.getString(1)
+        if (docId == null || name == null) {
+          if (requireComplete) throw IOException("Cannot list the output folder. Choose another folder.")
+          continue
+        }
+        if (seenIds != null && (docId.isBlank() || name.isBlank() || !seenIds.add(docId))) {
+          throw IOException("Cannot confirm the contents of the output folder. Choose another folder.")
+        }
+        children += name to DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
       }
     }
-    return map
+    return children
+  }
+
+  private fun documentIdentity(uri: Uri): Pair<String, String>? {
+    if (uri.scheme != "content") return null
+    val authority = uri.authority ?: return null
+    val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()?.takeIf { it.isNotBlank() }
+      ?: return null
+    return authority to id
   }
 
   /** Reads and parses a `*.spliter.json` manifest; null when missing or malformed. */
