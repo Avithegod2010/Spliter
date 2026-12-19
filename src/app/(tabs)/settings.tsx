@@ -4,6 +4,7 @@ import { Screen } from '@/components/Screen';
 import { GlassCard } from '@/components/GlassCard';
 import { useTheme, PALETTES } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import { uiCopy } from '@/lib/ui-copy';
 import { useSettings, type MotionLevel, type ThemeMode } from '@/state/settings';
 
 function Segmented<T extends string>({
@@ -53,22 +54,23 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
 export default function SettingsScreen() {
   const { colors, accent, motion } = useTheme();
   const settings = useSettings();
+  const copy = uiCopy();
 
   return (
-    <Screen title="Settings" subtitle="Make it yours">
+    <Screen title={copy.settings} subtitle={copy.personalize}>
       <View style={styles.stack}>
-        <Text style={[styles.section, { color: colors.textDim }]}>THEME STUDIO</Text>
+        <Text style={[styles.section, { color: colors.textDim }]}>{copy.studio}</Text>
 
         <GlassCard>
           <View style={styles.cardStack}>
-            <SettingRow label="Accent" hint="Applies instantly across the app">
+            <SettingRow label={copy.accent} hint={copy.accentHint}>
               <View style={styles.swatchRow}>
                 {PALETTES.map((p) => (
                   <Pressable
                     key={p.id}
                     onPress={() => settings.setAccentId(p.id)}
                     accessibilityRole="button"
-                    accessibilityLabel={`${p.name} accent`}
+                    accessibilityLabel={copy.accentLabel.replace('{name}', () => p.name)}
                     accessibilityState={{ selected: settings.accentId === p.id }}
                     style={[
                       styles.swatch,
@@ -80,49 +82,49 @@ export default function SettingsScreen() {
               </View>
             </SettingRow>
             <Text style={[styles.accentName, { color: accent.accentSoft }]}>{accent.name}</Text>
-            <SettingRow label="Appearance">
+            <SettingRow label={copy.appearance}>
               <Segmented<ThemeMode>
                 value={settings.themeMode}
                 onChange={settings.setThemeMode}
                 options={[
-                  { value: 'auto', label: 'Auto' },
-                  { value: 'dark', label: 'Dark' },
-                  { value: 'light', label: 'Light' },
+                  { value: 'auto', label: copy.auto },
+                  { value: 'dark', label: copy.dark },
+                  { value: 'light', label: copy.light },
                 ]}
               />
             </SettingRow>
-            <SettingRow label="Glass intensity" hint="Blur strength on cards and the tab bar">
+            <SettingRow label={copy.glass} hint={copy.glassHint}>
               <Segmented<'0' | '1' | '2'>
                 value={String(settings.glassLevel) as '0' | '1' | '2'}
                 onChange={(v) => settings.setGlassLevel(Number(v) as 0 | 1 | 2)}
                 options={[
-                  { value: '0', label: 'Off' },
-                  { value: '1', label: 'Soft' },
-                  { value: '2', label: 'Full' },
+                  { value: '0', label: copy.off },
+                  { value: '1', label: copy.soft },
+                  { value: '2', label: copy.full },
                 ]}
               />
             </SettingRow>
-            <SettingRow label="Animations" hint="Reduce or freeze motion; the OS setting caps this too">
+            <SettingRow label={copy.animations} hint={copy.animationsHint}>
               <Segmented<MotionLevel>
                 value={settings.motion}
                 onChange={settings.setMotion}
                 options={[
-                  { value: 'full', label: 'Full' },
-                  { value: 'reduced', label: 'Reduced' },
-                  { value: 'off', label: 'Off' },
+                  { value: 'full', label: copy.full },
+                  { value: 'reduced', label: copy.reduced },
+                  { value: 'off', label: copy.off },
                 ]}
               />
             </SettingRow>
           </View>
         </GlassCard>
 
-        <Text style={[styles.section, { color: colors.textDim }]}>DEFAULTS</Text>
+        <Text style={[styles.section, { color: colors.textDim }]}>{copy.defaults}</Text>
 
         <GlassCard>
           <View style={styles.cardStack}>
             <SettingRow
-              label="SHA-256 fingerprint"
-              hint="Pre-enabled on every new split — verifiable rejoins by default"
+              label={copy.fingerprint}
+              hint={copy.fingerprintHint}
             >
               <Switch
                 value={settings.integrityDefault}
@@ -134,7 +136,7 @@ export default function SettingsScreen() {
           </View>
         </GlassCard>
 
-        <Text style={[styles.section, { color: colors.textDim }]}>ABOUT</Text>
+        <Text style={[styles.section, { color: colors.textDim }]}>{copy.about}</Text>
 
         <GlassCard>
           <View style={styles.cardStack}>

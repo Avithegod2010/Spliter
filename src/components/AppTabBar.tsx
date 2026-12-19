@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeProvider';
 import { spring } from '@/theme/tokens';
+import { tabLabel } from '@/lib/ui-copy';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
 
 const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -12,13 +13,6 @@ const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   merge: 'git-merge',
   history: 'time',
   settings: 'settings',
-};
-
-const LABELS: Record<string, string> = {
-  index: 'Split',
-  merge: 'Rejoin',
-  history: 'History',
-  settings: 'Settings',
 };
 
 function TabItem({
@@ -44,6 +38,7 @@ function TabItem({
   }));
 
   const color = focused ? accent.accentSoft : colors.textFaint;
+  const label = tabLabel(routeName);
 
   return (
     <Pressable
@@ -54,12 +49,12 @@ function TabItem({
       style={styles.item}
       accessibilityRole="tab"
       accessibilityState={{ selected: focused }}
-      accessibilityLabel={LABELS[routeName] ?? routeName}
+      accessibilityLabel={label}
     >
       <Animated.View style={style}>
         <Ionicons name={ICONS[routeName] ?? 'ellipse'} size={21} color={color} />
       </Animated.View>
-      <Text style={[styles.label, { color }]}>{LABELS[routeName] ?? routeName}</Text>
+      <Text style={[styles.label, { color }]}>{label}</Text>
       {focused && motion !== 'off' && (
         <Animated.View
           entering={undefined}
